@@ -1,0 +1,250 @@
+// Campus Connect schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  STUDENT
+  ALUMNI
+}
+
+enum CollegeVerificationStatus {
+  UNVERIFIED
+  PENDING
+  ACTIVE
+  REJECTED
+  SUSPENDED
+}
+
+enum ConnectionStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  BLOCKED
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+enum JobApprovalStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  CLOSED
+}
+
+enum ApplicationStatus {
+  PENDING
+  REVIEWED
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+}
+
+model User {
+  id                        String                    @id @default(cuid())
+  email                     String                    @unique
+  emailVerified             DateTime?
+  passwordHash              String
+  name                      String?
+  image                     String?
+  role                      Role
+  collegeVerificationStatus CollegeVerificationStatus @default(UNVERIFIED)
+  createdAt                 DateTime                  @default(now())
+  updatedAt                 DateTime                  @updatedAt
+
+  profile             Profile?
+  emailVerification   EmailVerificationToken?
+  sentConnections     ConnectionRequest[] @relation("fromUser")
+  receivedConnections ConnectionRequest[] @relation("toUser")
+  reportsFiled        Report[]            @relation("reporter")
+  reportsAgainst      Report[]            @relation("reportedUser")
+  auditLogs           AuditLog[]          @relation("auditActor")
+  notifications       Notification[]
+  posts               Post[]
+  jobsPosted          Job[]               @relation("JobPoster")
+  jobApplications     JobApplication[]
+  messagesSent        Message[]           @relation("MessageSender")
+  messagesReceived    Message[]           @relation("MessageRecipient")
+  postLikes           PostLike[]
+
+  @@index([role, collegeVerificationStatus])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  body      String?
+  readAt    DateTime?
+  metadata  Json?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+}
+
+model EmailVerificationToken {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String   @unique
+  expiresAt DateTime
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Profile {
+  id       String  @id @default(cuid())
+  userId   String  @unique
+  headline String?
+  bio      String?
+
+  graduationYear Int?
+  major          String?
+
+  employer         String?
+  jobTitle         String?
+  skills           String[] @default([])
+  openToMentorship Boolean  @default(false)
+  yearsExperience  Int?
+  resumeUrl        String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([major])
+  @@index([graduationYear])
+}
+
+model Post {
+  id        String   @id @default(cuid())
+  authorId  String
+  content   String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  author User       @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  likes  PostLike[]
+  reports Report[]
+
+  @@index([authorId, createdAt])
+  @@index([createdAt])
+}
+
+model PostLike {
+  id     String @id @default(cuid())
+  postId String
+  userId String
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@index([userId])
+}
+
+model Job {
+  id          String            @id @default(cuid())
+  title       String
+  company     String
+  description String            @db.Text
+  skillsHint  String[]          @default([])
+  postedById  String
+  status      JobApprovalStatus @default(PENDING_APPROVAL)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  postedBy     User             @relation("JobPoster", fields: [postedById], references: [id], onDelete: Cascade)
+  applications JobApplication[]
+
+  @@index([postedById])
+  @@index([status, createdAt])
+}
+
+model JobApplication {
+  id         String             @id @default(cuid())
+  jobId      String
+  studentId  String
+  status     ApplicationStatus  @default(PENDING)
+  note       String?            @db.Text
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+
+  job     Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  student User @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, studentId])
+  @@index([studentId, status])
+}
+
+model Message {
+  id          String    @id @default(cuid())
+  senderId    String
+  recipientId String
+  body        String    @db.Text
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  sender    User @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient User @relation("MessageRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([senderId, recipientId, createdAt])
+  @@index([recipientId, createdAt])
+}
+
+model ConnectionRequest {
+  id        String           @id @default(cuid())
+  fromId    String
+  toId      String
+  status    ConnectionStatus @default(PENDING)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  fromUser User @relation("fromUser", fields: [fromId], references: [id], onDelete: Cascade)
+  toUser   User @relation("toUser", fields: [toId], references: [id], onDelete: Cascade)
+
+  @@unique([fromId, toId])
+  @@index([toId, status])
+}
+
+model Report {
+  id             String       @id @default(cuid())
+  reporterId     String
+  reportedUserId String
+  postId         String?
+  reason         String       @db.Text
+  status         ReportStatus @default(OPEN)
+  createdAt      DateTime     @default(now())
+  resolvedAt     DateTime?
+
+  reporter     User @relation("reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reportedUser User @relation("reportedUser", fields: [reportedUserId], references: [id], onDelete: Cascade)
+  post         Post? @relation(fields: [postId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([postId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String
+  action    String
+  targetId  String?
+  details   Json?
+  createdAt DateTime @default(now())
+
+  actor User @relation("auditActor", fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+}
